@@ -1,0 +1,522 @@
+<!DOCTYPE html>
+<html lang="fr">
+<head>
+    <meta charset="UTF-8">
+    <meta name="viewport" content="width=device-width, initial-scale=1.0">
+    <title>Éditeur d'Image avec Annotations</title>
+    <script src="https://html2canvas.hertzen.com/dist/html2canvas.min.js"></script>
+    <style>
+        body {
+            font-family: Arial, sans-serif;
+            margin: 20px;
+            display: flex;
+        }
+        #main {
+            flex: 1;
+        }
+        #sidebar {
+            width: 200px;
+            padding: 20px;
+            background: #f5f5f5;
+            border-left: 1px solid #ccc;
+        }
+        #imageContainer {
+            position: relative;
+            display: inline-block;
+            border: 1px solid #ccc;
+            overflow: hidden;
+        }
+        #image {
+            display: none;
+            max-width: none; /* Permet le zoom */
+            width: 100%;
+            height: 100%;
+        }
+        .annotation {
+            position: absolute;
+            background: rgba(255, 255, 0, 0.8);
+            border: 1px solid #000;
+            padding: 3px; /* Réduit */
+            min-width: 60px; /* Réduit */
+            overflow: auto;
+            cursor: pointer;
+            z-index: 10;
+            display: flex;
+            flex-direction: column;
+        }
+        .annotation.fixed {
+            background: rgba(255, 255, 0, 0.6);
+        }
+        .annotation.fixed .content {
+            cursor: pointer;
+        }
+        .annotation.edit-mode {
+            background: rgba(255, 255, 0, 1);
+            cursor: move; /* Permet drag en édition */
+        }
+        .annotation.selected {
+            background: rgba(255, 255, 0, 1) !important;
+            border-color: #ff0000;
+        }
+        .annotation-header {
+            display: flex;
+            justify-content: space-between;
+            align-items: center;
+            margin-bottom: 3px; /* Réduit */
+        }
+        .annotation-label {
+            color: #FFD700; /* Jaune doré pour contraste */
+            font-weight: bold;
+            background: #000;
+            padding: 1px 4px; /* Réduit */
+            border-radius: 3px;
+            font-size: 11px; /* Réduit */
+            margin-right: auto;
+        }
+        .annotation .content {
+            font-size: 13px; /* Légèrement réduit */
+            padding: 3px; /* Réduit */
+            word-wrap: break-word;
+            min-height: 10px; /* Réduit */
+            white-space: pre-wrap; /* Permet les retours à la ligne */
+        }
+        .annotation textarea {
+            border: none;
+            background: transparent;
+            width: 100%;
+            height: 100%;
+            resize: none;
+            font-size: 13px; /* Réduit */
+            display: none; /* Caché par défaut */
+            white-space: pre-wrap;
+            overflow: hidden; /* Évite scrollbar interne */
+            padding: 3px; /* Réduit */
+        }
+        .annotation.edit-mode textarea {
+            display: block;
+        }
+        .annotation.edit-mode .content {
+            display: none; /* Cacher le texte fixe en mode édition */
+        }
+        .annotation.edit-mode .confirm-btn {
+            display: inline-block;
+        }
+        .confirm-btn {
+            background: #4CAF50;
+            color: white;
+            border: none;
+            padding: 3px 8px; /* Réduit */
+            cursor: pointer;
+            border-radius: 3px;
+            display: none; /* Caché par défaut */
+            margin-top: 3px; /* Réduit */
+            font-size: 12px; /* Réduit */
+        }
+        .confirm-btn:hover {
+            background: #45a049;
+        }
+        .close-btn {
+            background: #ff0000;
+            color: white;
+            border: none;
+            border-radius: 50%;
+            width: 16px; /* Réduit */
+            height: 16px; /* Réduit */
+            cursor: pointer;
+            font-size: 11px; /* Réduit */
+            line-height: 1;
+            display: flex;
+            align-items: center;
+            justify-content: center;
+        }
+        .close-btn:hover {
+            background: #cc0000;
+        }
+        .close-btn.hidden {
+            display: none;
+        }
+        #controls {
+            margin: 10px 0;
+        }
+        #addCommentBtn {
+            background: #2196F3;
+            color: white;
+            border: none;
+            padding: 10px 15px;
+            cursor: pointer;
+            border-radius: 5px;
+            margin-bottom: 10px;
+            width: 100%;
+        }
+        #addCommentBtn:hover {
+            background: #1976D2;
+        }
+        #addCommentBtn:disabled {
+            background: #ccc;
+            cursor: not-allowed;
+        }
+        #debug {
+            margin-top: 10px;
+            padding: 10px;
+            background: #f0f0f0;
+            border: 1px solid #ccc;
+            font-size: 12px;
+        }
+    </style>
+</head>
+<body>
+    <div id="main">
+        <h1>Éditeur d'Image : Importez une JPG et ajoutez des commentaires</h1>
+        <p>Importez une image JPG. Cliquez sur "Ajouter un commentaire" pour créer un nouveau (en mode édition : déplacez-le sur l'image, écrivez, confirmez pour fixer). Double-cliquez sur un commentaire fixe pour l'éditer. Cliquez une fois sur un fixe pour le sélectionner et supprimer via X (surligné en jaune). Les positions restent fixes relativement à l'image lors du zoom. Les commentaires ont un label coloré "C1", "C2", etc. La taille s'ajuste automatiquement à l'écriture.</p>
+        
+        <input type="file" id="fileInput" accept="image/jpeg,image/jpg">
+        
+        <div id="controls">
+            <button id="resetView">Réinitialiser la vue</button>
+            <button id="exportImage">Exporter image avec annotations</button>
+        </div>
+        
+        <div id="debug">
+            <strong>Debug :</strong> <span id="debugText">Aucune image chargée.</span>
+        </div>
+        
+        <div id="imageContainer">
+            <img id="image" alt="Image chargée">
+        </div>
+    </div>
+
+    <div id="sidebar">
+        <button id="addCommentBtn" disabled>Ajouter un commentaire</button>
+    </div>
+
+    <script>
+        const fileInput = document.getElementById('fileInput');
+        const image = document.getElementById('image');
+        const container = document.getElementById('imageContainer');
+        const resetButton = document.getElementById('resetView');
+        const exportButton = document.getElementById('exportImage');
+        const addCommentBtn = document.getElementById('addCommentBtn');
+        const debugText = document.getElementById('debugText');
+
+        let scale = 1;
+        let annotations = [];
+        let selectedAnnotation = null; // Pour la sélection (montrer X)
+        let imageWidth, imageHeight;
+        let annotationCounter = 0; // Compteur pour labels C1, C2, etc.
+
+        // Charger l'image et calculer sa taille naturelle pour positions relatives
+        fileInput.addEventListener('change', function(e) {
+            const file = e.target.files[0];
+            if (file) {
+                debugText.textContent = 'Chargement en cours...';
+                const reader = new FileReader();
+                reader.onload = function(e) {
+                    // Définir onload AVANT de setter src
+                    image.onload = function() {
+                        imageWidth = image.naturalWidth;
+                        imageHeight = image.naturalHeight;
+                        console.log('Image chargée :', imageWidth, 'x', imageHeight);
+                        // Ajuster la taille du conteneur à la taille naturelle de l'image
+                        container.style.width = imageWidth + 'px';
+                        container.style.height = imageHeight + 'px';
+                        image.style.width = '100%';
+                        image.style.height = '100%';
+                        debugText.textContent = `Image chargée : ${imageWidth} x ${imageHeight} pixels. Prêt pour les annotations.`;
+                        resetView();
+                        deselectAnnotation();
+                        addCommentBtn.disabled = false;
+                        annotationCounter = 0; // Reset compteur pour nouvelle image
+                        // Supprimer annotations précédentes si existantes
+                        annotations.forEach(ann => ann.remove());
+                        annotations = [];
+                    };
+                    image.onerror = function() {
+                        console.error('Erreur de chargement de l\'image');
+                        debugText.textContent = 'Erreur : Impossible de charger l\'image. Vérifiez le format (JPG uniquement).';
+                    };
+                    image.src = e.target.result;
+                    image.style.display = 'block';
+                };
+                reader.onerror = function() {
+                    debugText.textContent = 'Erreur de lecture du fichier.';
+                };
+                reader.readAsDataURL(file);
+            }
+        });
+
+        // Fonction pour appliquer la transformation (seulement scale, centré)
+        function applyTransform() {
+            container.style.transform = `scale(${scale})`;
+        }
+
+        // Zoom avec molette (centré sur l'image)
+        container.addEventListener('wheel', function(e) {
+            e.preventDefault();
+            const delta = e.deltaY > 0 ? 0.9 : 1.1;
+            scale *= delta;
+            scale = Math.max(0.1, Math.min(5, scale)); // Limites de zoom
+            applyTransform();
+            updateAnnotations();
+        });
+
+        // Bouton ajouter commentaire : créer en mode édition au centre, draggable
+        addCommentBtn.addEventListener('click', function() {
+            if (!imageWidth) {
+                alert('Veuillez d\'abord importer une image.');
+                return;
+            }
+            annotationCounter++;
+            const absX = 0.5 * imageWidth;
+            const absY = 0.5 * imageHeight;
+            const annotation = createAnnotation(absX, absY, true, annotationCounter); // Centre en pixels absolus
+            container.appendChild(annotation);
+            annotations.push(annotation);
+            openEditMode(annotation); // Force mode édition
+            // Position initiale au centre
+            updateAnnotationPosition(annotation);
+        });
+
+        // Double-clic pour ouvrir en édition (sur annotations existantes)
+        container.addEventListener('dblclick', function(e) {
+            const ann = e.target.closest('.annotation');
+            if (ann && !ann.classList.contains('edit-mode') && ann.classList.contains('fixed')) {
+                e.stopPropagation();
+                openEditMode(ann);
+            }
+        });
+
+        // Clic simple sur annotation fixe pour sélectionner (montrer X et surligner jaune)
+        container.addEventListener('click', function(e) {
+            const ann = e.target.closest('.annotation');
+            if (ann && !ann.classList.contains('edit-mode') && ann.classList.contains('fixed')) {
+                e.stopPropagation();
+                selectAnnotation(ann);
+            }
+        });
+
+        // Créer une annotation (positions en pixels absolus de l'image)
+        function createAnnotation(absX, absY, editMode = false, counter = 1) {
+            const div = document.createElement('div');
+            div.className = 'annotation';
+            if (!editMode) div.classList.add('fixed');
+            // Positions absolues pour stockage
+            div.dataset.absX = absX;
+            div.dataset.absY = absY;
+            div.dataset.label = 'C' + counter; // Stocker le label
+
+            const header = document.createElement('div');
+            header.className = 'annotation-header';
+
+            const label = document.createElement('span');
+            label.className = 'annotation-label';
+            label.textContent = 'C' + counter;
+
+            const closeBtn = document.createElement('button');
+            closeBtn.className = 'close-btn hidden'; // Caché par défaut
+            closeBtn.innerHTML = '×';
+            closeBtn.addEventListener('click', function(e) {
+                e.stopPropagation();
+                div.remove();
+                annotations = annotations.filter(a => a !== div);
+                deselectAnnotation();
+            });
+
+            const content = document.createElement('div');
+            content.className = 'content';
+            content.textContent = editMode ? '' : ''; // Texte éditable séparé du label
+
+            const textarea = document.createElement('textarea');
+            textarea.placeholder = 'Ajoutez votre commentaire ici...';
+            textarea.value = editMode ? '' : '';
+
+            const confirmBtn = document.createElement('button');
+            confirmBtn.className = 'confirm-btn';
+            confirmBtn.textContent = 'Confirmer';
+            confirmBtn.addEventListener('click', function(e) {
+                e.stopPropagation();
+                saveAnnotation(div);
+            });
+
+            // Ajuster taille en input (pour édition)
+            textarea.addEventListener('input', adjustAnnotationSize);
+
+            // Dragger l'annotation (en coordonnées relatives à l'image)
+            let dragStartX, dragStartY;
+            function startDrag(e) {
+                if (e.target === textarea) return; // Ne pas drag pendant saisie
+                e.stopPropagation();
+                e.preventDefault();
+                const rect = container.getBoundingClientRect();
+                const currentLeft = parseFloat(div.style.left || 0);
+                const currentTop = parseFloat(div.style.top || 0);
+                dragStartX = (e.clientX - rect.left) / scale - currentLeft;
+                dragStartY = (e.clientY - rect.top) / scale - currentTop;
+                document.addEventListener('mousemove', dragAnnotation);
+                document.addEventListener('mouseup', stopDragAnnotation);
+            }
+
+            function dragAnnotation(e) {
+                const rect = container.getBoundingClientRect();
+                const newLeft = (e.clientX - rect.left) / scale - dragStartX;
+                const newTop = (e.clientY - rect.top) / scale - dragStartY;
+                div.style.left = newLeft + 'px';
+                div.style.top = newTop + 'px';
+                // Mettre à jour position absolue pour confirm
+                if (div.classList.contains('edit-mode')) {
+                    div.dataset.absX = newLeft;
+                    div.dataset.absY = newTop;
+                }
+            }
+
+            function stopDragAnnotation() {
+                document.removeEventListener('mousemove', dragAnnotation);
+                document.removeEventListener('mouseup', stopDragAnnotation);
+            }
+
+            // Attacher drag à l'ensemble en édition (mais pas sur textarea), à header en fixe
+            const dragHandle = editMode ? header : header; // Header pour drag en édition aussi
+            dragHandle.addEventListener('mousedown', startDrag);
+
+            header.appendChild(label);
+            header.appendChild(closeBtn);
+            div.appendChild(header);
+            div.appendChild(content);
+            div.appendChild(textarea);
+            div.appendChild(confirmBtn);
+
+            return div;
+        }
+
+        // Fonction pour ajuster la taille de l'annotation
+        function adjustAnnotationSize() {
+            const textarea = this;
+            const div = textarea.closest('.annotation');
+            textarea.style.height = 'auto';
+            textarea.style.height = textarea.scrollHeight + 'px';
+            div.style.height = (textarea.scrollHeight + 40) + 'px'; /* Réduit +40 */
+            div.style.width = Math.max(60, textarea.scrollWidth + 10) + 'px'; /* Réduit */
+        }
+
+        // Mettre à jour position d'affichage basée sur dataset.abs (pixels abs de image)
+        function updateAnnotationPosition(ann) {
+            const absX = parseFloat(ann.dataset.absX || 0);
+            const absY = parseFloat(ann.dataset.absY || 0);
+            ann.style.left = absX + 'px';
+            ann.style.top = absY + 'px';
+            ann.style.transform = '';
+        }
+
+        // Ouvrir mode édition
+        function openEditMode(ann) {
+            ann.classList.add('edit-mode');
+            ann.classList.remove('fixed');
+            ann.classList.remove('selected'); // Enlever sélection si édition
+            const textarea = ann.querySelector('textarea');
+            const content = ann.querySelector('.content');
+            const text = content.textContent;
+            content.textContent = text === '' ? '' : text;
+            textarea.value = content.textContent;
+            adjustAnnotationSize.call(textarea); // Ajuster taille
+            textarea.focus();
+            deselectAnnotation();
+            // Permettre drag en édition via header
+        }
+
+        // Sauvegarder et fixer (stocker position absolue)
+        function saveAnnotation(ann) {
+            const textarea = ann.querySelector('textarea');
+            const content = ann.querySelector('.content');
+            const text = textarea.value.trim();
+            content.textContent = text || ''; // Pas de placeholder par défaut pour texte vide
+            // Stocker position actuelle comme absolue
+            const displayLeft = parseFloat(ann.style.left || 0);
+            const displayTop = parseFloat(ann.style.top || 0);
+            ann.dataset.absX = displayLeft;
+            ann.dataset.absY = displayTop;
+            ann.classList.remove('edit-mode');
+            ann.classList.add('fixed');
+            // Ajuster taille finale basée sur content
+            content.style.height = 'auto';
+            ann.style.height = (content.scrollHeight + 30) + 'px'; /* Réduit +30 */
+            ann.style.width = Math.max(60, content.scrollWidth + 10) + 'px'; /* Réduit */
+            updateAnnotationPosition(ann); // Réappliquer pour cohérence
+            deselectAnnotation();
+        }
+
+        // Sélectionner annotation (montrer X et surligner en jaune)
+        function selectAnnotation(ann) {
+            deselectAnnotation();
+            selectedAnnotation = ann;
+            ann.classList.add('selected');
+            ann.querySelector('.close-btn').classList.remove('hidden');
+        }
+
+        // Désélectionner
+        function deselectAnnotation() {
+            if (selectedAnnotation) {
+                selectedAnnotation.classList.remove('selected');
+                selectedAnnotation.querySelector('.close-btn').classList.add('hidden');
+                selectedAnnotation = null;
+            }
+        }
+
+        // Mettre à jour les annotations pour le zoom (positions fixes relatives)
+        function updateAnnotations() {
+            annotations.forEach(ann => {
+                if (!ann.classList.contains('edit-mode')) {
+                    updateAnnotationPosition(ann);
+                }
+                // Pas de transform sur ann : le parent gère le scale
+            });
+        }
+
+        // Réinitialiser la vue
+        function resetView() {
+            scale = 1;
+            applyTransform();
+            updateAnnotations();
+            deselectAnnotation();
+        }
+
+        resetButton.addEventListener('click', resetView);
+
+        // Exporter l'image avec annotations
+        exportButton.addEventListener('click', function() {
+            if (!imageWidth) {
+                alert('Aucune image à exporter.');
+                return;
+            }
+            const originalScale = scale;
+            // Reset scale pour capture à taille réelle
+            scale = 1;
+            applyTransform();
+            updateAnnotations();
+            html2canvas(container, {
+                scale: 2,
+                useCORS: true,
+                allowTaint: true
+            }).then(canvas => {
+                scale = originalScale;
+                applyTransform();
+                updateAnnotations();
+                const link = document.createElement('a');
+                link.download = 'image-avec-annotations.png';
+                link.href = canvas.toDataURL();
+                link.click();
+            }).catch(err => {
+                console.error('Erreur lors de l\'export:', err);
+                alert('Erreur lors de l\'export de l\'image.');
+                scale = originalScale;
+                applyTransform();
+                updateAnnotations();
+            });
+        });
+
+        // Initialiser : Désactiver bouton add jusqu'à chargement image
+        addCommentBtn.disabled = true;
+
+        // Initialiser
+        applyTransform();
+    </script>
+</body>
+</html>
